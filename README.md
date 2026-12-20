@@ -1,5 +1,7 @@
 # Network AI Connector
 
+> While we're waiting for https://core.trac.wordpress.org/ticket/64945
+
 Manage supported AI connections once for your WordPress multisite network. Network administrators configure connections in **Network Admin → Settings → Connectors**; sites use the network connection instead of keeping separate provider credentials.
 
 [Download the latest plugin ZIP](https://github.com/soderlind/network-ai-connector/releases/latest/download/network-ai-connector.zip).
