@@ -251,8 +251,9 @@ button.nac-connector__action.is-busy {
 	overflow-wrap: anywhere;
 }
 
+/* Not display: none, which makes screen readers miss the first message. */
 .nac-connector__detect [role="status"]:empty {
-	display: none;
+	margin: 0;
 }
 
 .nac-connector__detect .is-error {
