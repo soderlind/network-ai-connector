@@ -31,7 +31,7 @@ If a connection cannot be validated, it is not saved. When replacing an existing
 
 **Most API-key providers:** Install and network-activate the provider plugin, then enter its key on the Connectors page.
 
-**Azure AI Foundry:** Install **AI Provider for Azure AI Foundry**. Enter the endpoint, deployment names, capabilities, and API key.
+**Azure AI Foundry:** Install **AI Provider for Azure AI Foundry**. Enter the endpoint and API key, then select **Get deployments from Azure** to fill in the deployment names and capabilities. Check them, then select **Save**. The first deployment of each type is the default, so move a name forward to change the default. The button needs version 1.3.0 or later of the provider plugin and JavaScript; without them, enter the names yourself.
 
 **Ollama:** Install and network-activate **AI Provider for Ollama** by Fueled. Like the site Connectors page, it works right away with the default host (`http://localhost:11434`) and no key. To use another host or an API key, choose **Edit**, enter the details, and save; the connection is validated first. `http://localhost:11434` refers to the WordPress server—not your own computer. Ollama must be running and reachable from that server.
 

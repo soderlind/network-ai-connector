@@ -138,6 +138,37 @@ final class AzureProvider extends ConfiguredProvider {
 	protected const ID = 'azure-ai-foundry';
 }
 
+/** Stands in for the provider plugin's deployment list. */
+final class AzureDeployments {
+	public static ?array $found = null;
+	public static array $requests = array();
+
+	public static function fetch( string $endpoint, string $key ): ?array {
+		self::$requests[] = array( $endpoint, $key );
+		if ( 'throws' === $key ) {
+			throw new \RuntimeException( 'SYNTHETIC_SECRET_MARKER: request failed.' );
+		}
+		return self::$found;
+	}
+
+	public static function parse( string $setting ): array {
+		$names = array_filter( array_map( 'trim', explode( ',', $setting ) ) );
+		return array_combine( $names, $names );
+	}
+
+	public static function format( array $deployments ): string {
+		return implode( ', ', array_keys( $deployments ) );
+	}
+
+	public static function order( array $deployments, array $saved ): array {
+		return array_intersect_key( $saved, $deployments ) + $deployments;
+	}
+
+	public static function type_of( string $model ): ?string {
+		return array( 'text-model' => 'text', 'text-model-2' => 'text', 'image-model' => 'image' )[ $model ] ?? null;
+	}
+}
+
 final class OllamaProvider extends ConfiguredProvider {
 	protected const ID = 'ollama';
 }
@@ -760,6 +791,57 @@ try {
 	expect( 'invalid_configuration' === $submit( array( 'operation' => 'save', 'api_key' => 'valid-azure-key', 'configuration' => array_merge( $azure_configuration, array( 'capabilities' => array( array( 'forged' ) ) ) ) ), true, 'azure-ai-foundry' ), 'Malformed nested configuration is explicitly rejected' );
 	expect( 'validation_failed' === $submit( array( 'operation' => 'save', 'api_key' => 'invalid-azure-key', 'configuration' => $azure_configuration ), true, 'azure-ai-foundry' ), 'Failed Azure validation does not replace the connection' );
 	expect( 'valid-azure-key' === Plugin::keys()['azure-ai-foundry'] && $azure_configuration['endpoint'] === get_option( 'connectors_ai_azure_ai_foundry_endpoint' ), 'A failed replacement restores the saved Azure key and endpoint' );
+
+	$detect = static function ( array $values, string $provider = 'azure-ai-foundry', bool $valid_nonce = true ) use ( $admin, &$network_id ): array {
+		$_POST       = array_merge( array( 'operation' => 'detect', 'provider' => $provider, '_wpnonce' => $valid_nonce ? wp_create_nonce( 'network_ai_connector_' . $network_id . '_' . $provider ) : 'invalid' ), $values );
+		$_REQUEST    = $_POST;
+		$die_handler = static fn(): \Closure => static function (): never { throw new Died( 'json' ); };
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', $die_handler );
+		ob_start();
+		try {
+			$admin->save();
+		} catch ( Died $died ) {
+			return (array) json_decode( (string) ob_get_contents(), true );
+		} finally {
+			ob_end_clean();
+			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'wp_die_ajax_handler', $die_handler );
+		}
+		throw new \RuntimeException( 'Expected an answer.' );
+	};
+	$render = static function () use ( $admin ): string {
+		ob_start();
+		$admin->render();
+		return ob_get_clean();
+	};
+	expect( ! str_contains( $render(), 'nac-connector__detect' ) && ! str_contains( $render(), 'name=model' ) && array() === $detect( array( 'configuration' => $azure_configuration ) ), 'Provider versions that cannot list deployments offer no detection' );
+	class_alias( AzureDeployments::class, 'AzureAiFoundry\Metadata\Deployments' );
+	expect( 1 === substr_count( $render(), 'nac-connector__detect' ) && str_contains( $render(), 'name=model' ), 'Only the provider with detection offers the button' );
+	$state_before = array( Plugin::keys(), get_network_option( $network_id, Plugin::CONFIG_OPTION ) );
+	AzureDeployments::$found = array( 'usable' => array( 'text-two' => 'text-model-2', 'pictures' => 'image-model', 'text-one' => 'text-model' ), 'skipped' => array( 'retired-one' ) );
+	$detected = $detect( array( 'configuration' => array_merge( $azure_configuration, array( 'model_name' => 'text-one, gone' ) ) ) );
+	expect( true === $detected['success'] && 'text-one, text-two, pictures' === $detected['data']['configuration']['model_name'], 'Detection keeps the order in the form, adds new deployments and drops missing ones' );
+	expect( array( 'text_generation', 'chat_history', 'image_generation' ) === $detected['data']['configuration']['capabilities'], 'Detection lists each capability once' );
+	expect( str_contains( $detected['data']['message'], 'retired-one' ), 'Detection names the deployments it leaves out' );
+	expect( array( array( $azure_configuration['endpoint'], 'valid-azure-key' ) ) === AzureDeployments::$requests && ! str_contains( (string) wp_json_encode( $detected ), 'valid-azure-key' ), 'A blank key field uses the saved key without returning it' );
+	$detect( array( 'api_key' => 'submitted-key', 'configuration' => $azure_configuration ) );
+	expect( 'submitted-key' === AzureDeployments::$requests[1][1], 'Detection prefers the submitted key' );
+	expect( false === $detect( array( 'configuration' => array( 'endpoint' => 'file:///etc/passwd' ) ) )['success'] && false === $detect( array( 'api_key' => 'bad key', 'configuration' => $azure_configuration ) )['success'] && 2 === count( AzureDeployments::$requests ), 'Detection rejects invalid URLs and keys before sending anything' );
+	expect( array() === $detect( array( 'configuration' => $azure_configuration ), 'azure-ai-foundry', false ) && array() === $detect( array(), 'ollama' ) && 2 === count( AzureDeployments::$requests ), 'Detection requires the nonce and a provider that supports it' );
+	$deny_admin = true;
+	expect( array() === $detect( array( 'configuration' => $azure_configuration ) ) && 2 === count( AzureDeployments::$requests ), 'Detection requires network administrator access' );
+	$deny_admin = false;
+	AzureDeployments::$found = null;
+	expect( false === $detect( array( 'configuration' => $azure_configuration ) )['success'], 'Detection reports when the provider gives no list' );
+	$diagnostic      = '';
+	$capture_trigger = static function ( string $function_name, string $message ) use ( &$diagnostic ): void { $diagnostic .= $message; };
+	add_action( 'wp_trigger_error_always_run', $capture_trigger, 10, 2 );
+	$thrown = $detect( array( 'api_key' => 'throws', 'configuration' => $azure_configuration ) );
+	remove_action( 'wp_trigger_error_always_run', $capture_trigger );
+	expect( false === $thrown['success'] && ! str_contains( wp_json_encode( $thrown ) . $diagnostic, 'SYNTHETIC_SECRET_MARKER' ), 'Detection never exposes provider exception details' );
+	expect( array( Plugin::keys(), get_network_option( $network_id, Plugin::CONFIG_OPTION ) ) === $state_before, 'Detection saves nothing' );
+
 	$network_id = $networks[1];
 	$current_site->id = $network_id;
 	$plugin->enforce();

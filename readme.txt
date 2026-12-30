@@ -18,6 +18,7 @@ Network AI Connector gives network administrators a single Connectors page for m
 
 * Manage network connections from Network Admin > Settings > Connectors.
 * Install or network-activate available provider plugins from the Connectors page.
+* Get the list of deployments from Azure AI Foundry instead of typing the names.
 * Validate connections before saving. Saved keys are not displayed on the network page.
 * Use compatible API-key providers, including integrations for Azure AI Foundry and Fueled's AI Provider for Ollama.
 * Keep settings separate between networks in a multi-network installation.
