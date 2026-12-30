@@ -98,9 +98,6 @@ final class Provider_Settings {
 		if ( null === $found ) {
 			return new \WP_Error( 'detection_failed', __( 'Azure did not return a list of deployments. Check the endpoint and the API key, or enter the deployment names yourself.', 'network-ai-connector' ) );
 		}
-		if ( ! $found['usable'] ) {
-			return new \WP_Error( 'detection_failed', __( 'This Azure resource has no deployments that the provider plugin can use.', 'network-ai-connector' ) );
-		}
 
 		$capabilities = array();
 		foreach ( $found['usable'] as $model ) {
@@ -118,11 +115,11 @@ final class Provider_Settings {
 
 		// Deployments already in the form keep their order, because the first of each type is the default.
 		$deployments = \AzureAiFoundry\Metadata\Deployments::order( $found['usable'], \AzureAiFoundry\Metadata\Deployments::parse( $configuration['model_name'] ) );
-		$message     = sprintf(
+		$message     = $deployments ? sprintf(
 			/* translators: %d: Number of deployments. */
 			_n( 'Found %d deployment. Check the settings, then select Save.', 'Found %d deployments. Check the settings, then select Save.', count( $deployments ), 'network-ai-connector' ),
 			count( $deployments )
-		);
+		) : __( 'This Azure resource has no deployments that the provider plugin can use.', 'network-ai-connector' );
 		if ( $found['skipped'] ) {
 			$message .= ' ' . sprintf(
 				/* translators: %s: Comma-separated deployment names. */

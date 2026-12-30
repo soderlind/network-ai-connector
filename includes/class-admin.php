@@ -95,16 +95,9 @@ final class Admin {
 				$this->redirect( 'provider_inactive', $id );
 			}
 			$definition = Provider_Settings::definitions()[ $id ] ?? array();
-			$key        = isset( $_POST['api_key'] ) && is_string( $_POST['api_key'] ) ? trim( wp_unslash( $_POST['api_key'] ) ) : '';
-			$clear_key  = ! empty( $definition['key_optional'] ) && '1' === ( $_POST['clear_key'] ?? '' );
-			if ( $clear_key && '' !== $key ) {
-				$this->redirect( 'key_conflict', $id );
-			}
-			if ( '' === $key && ! $clear_key && ! empty( $definition['fields'] ) ) {
-				$key = $keys[ $id ] ?? '';
-			}
-			if ( ( '' === $key && empty( $definition['key_optional'] ) ) || preg_match( '/[\x00-\x20\x7f]/', $key ) ) {
-				$this->redirect( 'invalid_key', $id );
+			$key        = $this->submitted_key( $definition, $keys[ $id ] ?? '' );
+			if ( is_wp_error( $key ) ) {
+				$this->redirect( $key->get_error_code(), $id );
 			}
 			$configuration = $this->submitted_configuration( $definition );
 			if ( is_wp_error( $configuration ) ) {
@@ -136,6 +129,26 @@ final class Admin {
 	}
 
 	/**
+	 * The key in the form, or the saved key when the field is blank.
+	 */
+	private function submitted_key( array $definition, string $saved_key ): string|\WP_Error {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- save() has checked the provider/network nonce.
+		$key       = isset( $_POST['api_key'] ) && is_string( $_POST['api_key'] ) ? trim( wp_unslash( $_POST['api_key'] ) ) : '';
+		$clear_key = ! empty( $definition['key_optional'] ) && '1' === ( $_POST['clear_key'] ?? '' );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+		if ( $clear_key && '' !== $key ) {
+			return new \WP_Error( 'key_conflict' );
+		}
+		if ( '' === $key && ! $clear_key && ! empty( $definition['fields'] ) ) {
+			$key = $saved_key;
+		}
+		if ( ( '' === $key && empty( $definition['key_optional'] ) ) || preg_match( '/[\x00-\x20\x7f]/', $key ) ) {
+			return new \WP_Error( 'invalid_key' );
+		}
+		return $key;
+	}
+
+	/**
 	 * Answers the settings form with values from the provider. Nothing is saved.
 	 */
 	private function detect( string $id ): never {
@@ -145,11 +158,9 @@ final class Admin {
 			wp_die( esc_html__( 'Unknown connector action.', 'network-ai-connector' ), '', array( 'response' => 400 ) );
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- save() has checked the provider/network nonce.
-		$key           = isset( $_POST['api_key'] ) && is_string( $_POST['api_key'] ) ? trim( wp_unslash( $_POST['api_key'] ) ) : '';
-		$key           = '' === $key ? Plugin::keys( get_current_network_id() )[ $id ] ?? '' : $key;
+		$key           = $this->submitted_key( $definition, Plugin::keys( get_current_network_id() )[ $id ] ?? '' );
 		$configuration = $this->submitted_configuration( $definition );
-		if ( ( '' === $key && empty( $definition['key_optional'] ) ) || preg_match( '/[\x00-\x20\x7f]/', $key ) || is_wp_error( $configuration ) ) {
+		if ( is_wp_error( $key ) || is_wp_error( $configuration ) ) {
 			wp_send_json_error( array( 'message' => __( 'Enter valid settings and a valid API key first.', 'network-ai-connector' ) ), 400 );
 		}
 

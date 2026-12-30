@@ -849,10 +849,18 @@ try {
 	};
 	add_filter( 'network_ai_connector_provider_settings', $keyless_detection, 20 );
 	expect( 'key:' === $detect( array( 'configuration' => $ollama_configuration ), 'ollama' )['data']['configuration']['note'], 'Providers with an optional key can use detection without one' );
+	$keys_before = Plugin::keys();
+	update_network_option( $network_id, Plugin::OPTION, array_merge( $keys_before, array( 'ollama' => 'saved-ollama-key' ) ) );
+	expect( 'key:saved-ollama-key' === $detect( array( 'configuration' => $ollama_configuration ), 'ollama' )['data']['configuration']['note'] && 'key:' === $detect( array( 'clear_key' => '1', 'configuration' => $ollama_configuration ), 'ollama' )['data']['configuration']['note'], 'Detection leaves out a saved key that is about to be removed' );
+	expect( false === $detect( array( 'api_key' => 'other-key', 'clear_key' => '1', 'configuration' => $ollama_configuration ), 'ollama' )['success'], 'Detection rejects a replacement key together with key removal' );
+	update_network_option( $network_id, Plugin::OPTION, $keys_before );
 	remove_filter( 'network_ai_connector_provider_settings', $keyless_detection, 20 );
 	$deny_admin = true;
 	expect( array() === $detect( array( 'configuration' => $azure_configuration ) ) && 2 === count( AzureDeployments::$requests ), 'Detection requires network administrator access' );
 	$deny_admin = false;
+	AzureDeployments::$found = array( 'usable' => array(), 'skipped' => array( 'retired-one' ) );
+	$detected = $detect( array( 'configuration' => $azure_configuration ) );
+	expect( true === $detected['success'] && array( 'model_name' => '', 'capabilities' => array() ) === $detected['data']['configuration'] && str_contains( $detected['data']['message'], 'retired-one' ), 'A list without usable deployments clears the outdated settings and names what it leaves out' );
 	AzureDeployments::$found = null;
 	expect( false === $detect( array( 'configuration' => $azure_configuration ) )['success'], 'Detection reports when the provider gives no list' );
 	$diagnostic      = '';
