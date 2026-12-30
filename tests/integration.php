@@ -138,7 +138,7 @@ final class AzureProvider extends ConfiguredProvider {
 	protected const ID = 'azure-ai-foundry';
 }
 
-/** Stands in for the provider plugin's deployment list. */
+/** Stands in for the provider plugin's deployment list, with the same settings format and order. */
 final class AzureDeployments {
 	public static ?array $found = null;
 	public static array $requests = array();
@@ -152,16 +152,27 @@ final class AzureDeployments {
 	}
 
 	public static function parse( string $setting ): array {
-		$names = array_filter( array_map( 'trim', explode( ',', $setting ) ) );
-		return array_combine( $names, $names );
+		$deployments = array();
+		foreach ( explode( ',', $setting ) as $entry ) {
+			list( $name, $model ) = array_map( 'trim', explode( '=', $entry, 2 ) ) + array( 1 => '' );
+			if ( '' !== $name ) {
+				$deployments[ $name ] ??= '' === $model ? $name : $model;
+			}
+		}
+		return $deployments;
 	}
 
 	public static function format( array $deployments ): string {
-		return implode( ', ', array_keys( $deployments ) );
+		$entries = array();
+		foreach ( $deployments as $name => $model ) {
+			$entries[] = (string) $name === $model ? $model : "$name=$model";
+		}
+		return implode( ', ', $entries );
 	}
 
 	public static function order( array $deployments, array $saved ): array {
-		return array_intersect_key( $saved, $deployments ) + $deployments;
+		$kept = array_intersect_key( $saved, $deployments );
+		return array_replace( $kept, array_intersect_key( $deployments, $kept ) ) + $deployments;
 	}
 
 	public static function type_of( string $model ): ?string {
@@ -819,9 +830,9 @@ try {
 	class_alias( AzureDeployments::class, 'AzureAiFoundry\Metadata\Deployments' );
 	expect( 1 === substr_count( $render(), 'nac-connector__detect' ) && str_contains( $render(), 'name=model' ), 'Only the provider with detection offers the button' );
 	$state_before = array( Plugin::keys(), get_network_option( $network_id, Plugin::CONFIG_OPTION ) );
-	AzureDeployments::$found = array( 'usable' => array( 'text-two' => 'text-model-2', 'pictures' => 'image-model', 'text-one' => 'text-model' ), 'skipped' => array( 'retired-one' ) );
-	$detected = $detect( array( 'configuration' => array_merge( $azure_configuration, array( 'model_name' => 'text-one, gone' ) ) ) );
-	expect( true === $detected['success'] && 'text-one, text-two, pictures' === $detected['data']['configuration']['model_name'], 'Detection keeps the order in the form, adds new deployments and drops missing ones' );
+	AzureDeployments::$found = array( 'usable' => array( 'text-model-2' => 'text-model-2', 'pictures' => 'image-model', 'text-one' => 'text-model' ), 'skipped' => array( 'retired-one' ) );
+	$detected = $detect( array( 'configuration' => array_merge( $azure_configuration, array( 'model_name' => 'text-one=old-model, gone' ) ) ) );
+	expect( true === $detected['success'] && 'text-one=text-model, text-model-2, pictures=image-model' === $detected['data']['configuration']['model_name'], 'Detection keeps the order in the form, updates the models, adds new deployments and drops missing ones' );
 	expect( array( 'text_generation', 'chat_history', 'image_generation' ) === $detected['data']['configuration']['capabilities'], 'Detection lists each capability once' );
 	expect( str_contains( $detected['data']['message'], 'retired-one' ), 'Detection names the deployments it leaves out' );
 	expect( array( array( $azure_configuration['endpoint'], 'valid-azure-key' ) ) === AzureDeployments::$requests && ! str_contains( (string) wp_json_encode( $detected ), 'valid-azure-key' ), 'A blank key field uses the saved key without returning it' );
@@ -829,6 +840,16 @@ try {
 	expect( 'submitted-key' === AzureDeployments::$requests[1][1], 'Detection prefers the submitted key' );
 	expect( false === $detect( array( 'configuration' => array( 'endpoint' => 'file:///etc/passwd' ) ) )['success'] && false === $detect( array( 'api_key' => 'bad key', 'configuration' => $azure_configuration ) )['success'] && 2 === count( AzureDeployments::$requests ), 'Detection rejects invalid URLs and keys before sending anything' );
 	expect( array() === $detect( array( 'configuration' => $azure_configuration ), 'azure-ai-foundry', false ) && array() === $detect( array(), 'ollama' ) && 2 === count( AzureDeployments::$requests ), 'Detection requires the nonce and a provider that supports it' );
+	$keyless_detection = static function ( array $definitions ): array {
+		$definitions['ollama']['detect'] = array(
+			'label'    => 'Synthetic detection',
+			'callback' => static fn( array $configuration, string $key ): array => array( 'configuration' => array( 'note' => "key:$key" ), 'message' => 'Synthetic' ),
+		);
+		return $definitions;
+	};
+	add_filter( 'network_ai_connector_provider_settings', $keyless_detection, 20 );
+	expect( 'key:' === $detect( array( 'configuration' => $ollama_configuration ), 'ollama' )['data']['configuration']['note'], 'Providers with an optional key can use detection without one' );
+	remove_filter( 'network_ai_connector_provider_settings', $keyless_detection, 20 );
 	$deny_admin = true;
 	expect( array() === $detect( array( 'configuration' => $azure_configuration ) ) && 2 === count( AzureDeployments::$requests ), 'Detection requires network administrator access' );
 	$deny_admin = false;

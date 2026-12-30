@@ -139,7 +139,8 @@ final class Admin {
 	 * Answers the settings form with values from the provider. Nothing is saved.
 	 */
 	private function detect( string $id ): never {
-		$detect = Provider_Settings::definitions()[ $id ]['detect']['callback'] ?? null;
+		$definition = Provider_Settings::definitions()[ $id ] ?? array();
+		$detect     = $definition['detect']['callback'] ?? null;
 		if ( ! is_callable( $detect ) || 'active' !== $this->plugin_state( $id, $this->plugin->connectors()[ $id ] ) ) {
 			wp_die( esc_html__( 'Unknown connector action.', 'network-ai-connector' ), '', array( 'response' => 400 ) );
 		}
@@ -147,9 +148,9 @@ final class Admin {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- save() has checked the provider/network nonce.
 		$key           = isset( $_POST['api_key'] ) && is_string( $_POST['api_key'] ) ? trim( wp_unslash( $_POST['api_key'] ) ) : '';
 		$key           = '' === $key ? Plugin::keys( get_current_network_id() )[ $id ] ?? '' : $key;
-		$configuration = $this->submitted_configuration( Provider_Settings::definitions()[ $id ] );
-		if ( '' === $key || preg_match( '/[\x00-\x20\x7f]/', $key ) || is_wp_error( $configuration ) ) {
-			wp_send_json_error( array( 'message' => __( 'Enter a valid URL and an API key first.', 'network-ai-connector' ) ), 400 );
+		$configuration = $this->submitted_configuration( $definition );
+		if ( ( '' === $key && empty( $definition['key_optional'] ) ) || preg_match( '/[\x00-\x20\x7f]/', $key ) || is_wp_error( $configuration ) ) {
+			wp_send_json_error( array( 'message' => __( 'Enter valid settings and a valid API key first.', 'network-ai-connector' ) ), 400 );
 		}
 
 		try {
@@ -400,7 +401,7 @@ final class Admin {
 												<p><?php esc_html_e( 'The API key is optional for local servers. Without saved settings, the default host is used without a key.', 'network-ai-connector' ); ?></p>
 											<?php endif; ?>
 											<?php if ( ! empty( $definition['detect'] ) ) : ?>
-												<div class="nac-connector__detect" data-error="<?php esc_attr_e( 'The settings could not be retrieved. Reload the page and try again.', 'network-ai-connector' ); ?>" hidden>
+												<div class="nac-connector__detect" data-error="<?php esc_attr_e( 'The settings could not be retrieved. Reload the page and try again.', 'network-ai-connector' ); ?>" data-changed="<?php esc_attr_e( 'Stopped because you changed the settings. Select the button again when you are ready.', 'network-ai-connector' ); ?>" hidden>
 													<button class="button" type="button" data-busy-label="<?php esc_attr_e( 'Getting settings…', 'network-ai-connector' ); ?>"><?php echo esc_html( $definition['detect']['label'] ); ?></button>
 													<p role="status"></p>
 												</div>

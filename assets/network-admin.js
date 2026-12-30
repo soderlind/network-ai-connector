@@ -85,13 +85,19 @@
 			}
 		} );
 
-		// Cancel resets the form, so a late answer must not fill it in again.
-		form.addEventListener( 'reset', () => {
+		const stop = ( message ) => {
 			request?.abort();
 			request = null;
 			setBusy( false );
-			showStatus( '', false );
+			showStatus( message, false );
+		};
+		// The answer belongs to the values that were sent, so it must not overwrite newer ones.
+		form.addEventListener( 'input', () => {
+			if ( request ) {
+				stop( detect.dataset.changed );
+			}
 		} );
+		form.addEventListener( 'reset', () => stop( '' ) );
 		detect.hidden = false;
 	} );
 
