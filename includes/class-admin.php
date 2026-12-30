@@ -72,6 +72,9 @@ final class Admin {
 		if ( 'install' === $operation || 'activate' === $operation ) {
 			$this->change_plugin( $id, $operation );
 		}
+		if ( 'detect' === $operation ) {
+			$this->detect( $id );
+		}
 		$keys           = Plugin::keys( $network_id );
 		$configurations = get_network_option( $network_id, Plugin::CONFIG_OPTION, array() );
 		if ( ! is_array( $configurations ) ) {
@@ -92,16 +95,9 @@ final class Admin {
 				$this->redirect( 'provider_inactive', $id );
 			}
 			$definition = Provider_Settings::definitions()[ $id ] ?? array();
-			$key        = isset( $_POST['api_key'] ) && is_string( $_POST['api_key'] ) ? trim( wp_unslash( $_POST['api_key'] ) ) : '';
-			$clear_key  = ! empty( $definition['key_optional'] ) && '1' === ( $_POST['clear_key'] ?? '' );
-			if ( $clear_key && '' !== $key ) {
-				$this->redirect( 'key_conflict', $id );
-			}
-			if ( '' === $key && ! $clear_key && ! empty( $definition['fields'] ) ) {
-				$key = $keys[ $id ] ?? '';
-			}
-			if ( ( '' === $key && empty( $definition['key_optional'] ) ) || preg_match( '/[\x00-\x20\x7f]/', $key ) ) {
-				$this->redirect( 'invalid_key', $id );
+			$key        = $this->submitted_key( $definition, $keys[ $id ] ?? '' );
+			if ( is_wp_error( $key ) ) {
+				$this->redirect( $key->get_error_code(), $id );
 			}
 			$configuration = $this->submitted_configuration( $definition );
 			if ( is_wp_error( $configuration ) ) {
@@ -130,6 +126,55 @@ final class Admin {
 		$this->plugin->apply_provider_configuration();
 		$this->plugin->clear_provider_cache( $id );
 		$this->redirect( $status, $id );
+	}
+
+	/**
+	 * The key in the form, or the saved key when the field is blank.
+	 */
+	private function submitted_key( array $definition, string $saved_key ): string|\WP_Error {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- save() has checked the provider/network nonce.
+		$key       = isset( $_POST['api_key'] ) && is_string( $_POST['api_key'] ) ? trim( wp_unslash( $_POST['api_key'] ) ) : '';
+		$clear_key = ! empty( $definition['key_optional'] ) && '1' === ( $_POST['clear_key'] ?? '' );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+		if ( $clear_key && '' !== $key ) {
+			return new \WP_Error( 'key_conflict' );
+		}
+		if ( '' === $key && ! $clear_key && ! empty( $definition['fields'] ) ) {
+			$key = $saved_key;
+		}
+		if ( ( '' === $key && empty( $definition['key_optional'] ) ) || preg_match( '/[\x00-\x20\x7f]/', $key ) ) {
+			return new \WP_Error( 'invalid_key' );
+		}
+		return $key;
+	}
+
+	/**
+	 * Answers the settings form with values from the provider. Nothing is saved.
+	 */
+	private function detect( string $id ): never {
+		$definition = Provider_Settings::definitions()[ $id ] ?? array();
+		$detect     = $definition['detect']['callback'] ?? null;
+		if ( ! is_callable( $detect ) || 'active' !== $this->plugin_state( $id, $this->plugin->connectors()[ $id ] ) ) {
+			wp_die( esc_html__( 'Unknown connector action.', 'network-ai-connector' ), '', array( 'response' => 400 ) );
+		}
+
+		$key           = $this->submitted_key( $definition, Plugin::keys( get_current_network_id() )[ $id ] ?? '' );
+		$configuration = $this->submitted_configuration( $definition );
+		if ( is_wp_error( $key ) || is_wp_error( $configuration ) ) {
+			wp_send_json_error( array( 'message' => __( 'Enter valid settings and a valid API key first.', 'network-ai-connector' ) ), 400 );
+		}
+
+		try {
+			$result = call_user_func( $detect, $configuration, $key );
+		} catch ( \Throwable $exception ) {
+			// Provider exceptions can contain credentials or request headers.
+			wp_trigger_error( __METHOD__, sprintf( 'Could not get settings for network connector "%s".', $id ) );
+			$result = new \WP_Error( 'detection_failed', __( 'The settings could not be retrieved. Enter them yourself.', 'network-ai-connector' ) );
+		}
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( array( 'message' => $result->get_error_message() ), 422 );
+		}
+		wp_send_json_success( $result );
 	}
 
 	/** @return array<string, mixed>|\WP_Error */
@@ -346,7 +391,10 @@ final class Admin {
 												<?php else : ?>
 													<p>
 														<label for="<?php echo esc_attr( 'nac-' . $id . '-' . $name ); ?>"><?php echo esc_html( $field['label'] ); ?></label>
-														<input class="regular-text" type="<?php echo 'url' === $field['type'] ? 'url' : 'text'; ?>" id="<?php echo esc_attr( 'nac-' . $id . '-' . $name ); ?>" name="configuration[<?php echo esc_attr( $name ); ?>]" value="<?php echo esc_attr( $value ); ?>"<?php echo ! empty( $field['required'] ) ? ' required' : ''; ?>>
+														<input class="regular-text" type="<?php echo 'url' === $field['type'] ? 'url' : 'text'; ?>" id="<?php echo esc_attr( 'nac-' . $id . '-' . $name ); ?>" name="configuration[<?php echo esc_attr( $name ); ?>]" value="<?php echo esc_attr( $value ); ?>"<?php echo ! empty( $field['required'] ) ? ' required' : ''; ?><?php echo ! empty( $field['help'] ) ? ' aria-describedby="' . esc_attr( 'nac-' . $id . '-' . $name . '-help' ) . '"' : ''; ?>>
+														<?php if ( ! empty( $field['help'] ) ) : ?>
+															<span class="nac-connector__help" id="<?php echo esc_attr( 'nac-' . $id . '-' . $name . '-help' ); ?>"><?php echo esc_html( $field['help'] ); ?></span>
+														<?php endif; ?>
 													</p>
 												<?php endif; ?>
 											<?php endforeach; ?>
@@ -362,6 +410,12 @@ final class Admin {
 											<?php endif; ?>
 											<?php if ( ! empty( $definition['key_optional'] ) ) : ?>
 												<p><?php esc_html_e( 'The API key is optional for local servers. Without saved settings, the default host is used without a key.', 'network-ai-connector' ); ?></p>
+											<?php endif; ?>
+											<?php if ( ! empty( $definition['detect'] ) ) : ?>
+												<div class="nac-connector__detect" data-error="<?php esc_attr_e( 'The settings could not be retrieved. Reload the page and try again.', 'network-ai-connector' ); ?>" data-changed="<?php esc_attr_e( 'Stopped because you changed the settings. Select the button again when you are ready.', 'network-ai-connector' ); ?>" hidden>
+													<button class="button" type="button" data-busy-label="<?php esc_attr_e( 'Getting settings…', 'network-ai-connector' ); ?>"><?php echo esc_html( $definition['detect']['label'] ); ?></button>
+													<p role="status"></p>
+												</div>
 											<?php endif; ?>
 											<p><?php esc_html_e( 'New and replacement keys are validated before they are saved.', 'network-ai-connector' ); ?></p>
 											<?php if ( ! empty( $connector['authentication']['credentials_url'] ) ) : ?>

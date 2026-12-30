@@ -235,6 +235,31 @@ button.nac-connector__action.is-busy {
 	min-height: 40px;
 }
 
+.nac-connector__help {
+	color: #757575;
+	display: block;
+	font-size: 12px;
+	margin-top: 4px;
+}
+
+.nac-connector__detect {
+	margin-bottom: 12px;
+}
+
+.nac-connector__detect [role="status"] {
+	margin: 8px 0 0;
+	overflow-wrap: anywhere;
+}
+
+/* Not display: none, which makes screen readers miss the first message. */
+.nac-connector__detect [role="status"]:empty {
+	margin: 0;
+}
+
+.nac-connector__detect .is-error {
+	color: #b32d2e;
+}
+
 @media (max-width: 480px) {
 	.nac-page__content {
 		padding: 8px;

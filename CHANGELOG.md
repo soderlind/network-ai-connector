@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add a button that gets the deployment names and capabilities from Azure AI Foundry. It needs AI Provider for Azure AI Foundry 1.3.0 or later.
+- Explain how to choose the default deployments and how to write deployments with their own names.
+
 ## 1.0.1 - 2026-11-24
 
 - Fix detection of network-managed AI providers by WordPress, the AI plugin, and llms.md.

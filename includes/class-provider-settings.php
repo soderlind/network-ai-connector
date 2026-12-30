@@ -21,6 +21,8 @@ final class Provider_Settings {
 
 	/** @return array<string, array> */
 	public static function definitions(): array {
+		// Older versions of the Azure plugin cannot list deployments or tell a deployment's name from its model.
+		$lists_azure_deployments = method_exists( '\AzureAiFoundry\Metadata\Deployments', 'fetch' );
 		return apply_filters(
 			'network_ai_connector_provider_settings',
 			array(
@@ -32,6 +34,10 @@ final class Provider_Settings {
 					'script_module'  => 'azure-ai-foundry/connectors',
 					'blocked_routes' => array( '/azure-ai-foundry/v1/detect' ),
 					'resolve_key'    => static fn(): string => \AzureAiFoundry\Settings\SettingsManager::instance()->get_real_api_key(),
+					'detect'         => $lists_azure_deployments ? array(
+						'label'    => __( 'Get deployments from Azure', 'network-ai-connector' ),
+						'callback' => array( self::class, 'detect_azure_deployments' ),
+					) : null,
 					'fields'         => array(
 						'endpoint'     => array(
 							'label'    => __( 'Endpoint URL', 'network-ai-connector' ),
@@ -41,6 +47,7 @@ final class Provider_Settings {
 						),
 						'model_name'   => array(
 							'label'  => __( 'Deployment names (comma-separated)', 'network-ai-connector' ),
+							'help'   => $lists_azure_deployments ? __( 'The first deployment of each type is the default. Write name=model when the name differs from the model.', 'network-ai-connector' ) : '',
 							'type'   => 'text',
 							'option' => 'connectors_ai_azure_ai_foundry_model_name',
 						),
@@ -76,6 +83,56 @@ final class Provider_Settings {
 					),
 				),
 			)
+		);
+	}
+
+	/**
+	 * Asks Azure which deployments the resource has. Nothing is saved.
+	 *
+	 * @param array<string, mixed> $configuration Submitted settings.
+	 * @param string               $key           API key.
+	 * @return array{configuration: array<string, mixed>, message: string}|\WP_Error
+	 */
+	public static function detect_azure_deployments( array $configuration, string $key ): array|\WP_Error {
+		$found = \AzureAiFoundry\Metadata\Deployments::fetch( $configuration['endpoint'], $key );
+		if ( null === $found ) {
+			return new \WP_Error( 'detection_failed', __( 'Azure did not return a list of deployments. Check the endpoint and the API key, or enter the deployment names yourself.', 'network-ai-connector' ) );
+		}
+
+		$capabilities = array();
+		foreach ( $found['usable'] as $model ) {
+			array_push(
+				$capabilities,
+				...match ( \AzureAiFoundry\Metadata\Deployments::type_of( $model ) ) {
+					'text'      => array( 'text_generation', 'chat_history' ),
+					'image'     => array( 'image_generation' ),
+					'embedding' => array( 'embedding_generation' ),
+					'tts'       => array( 'text_to_speech_conversion' ),
+					default     => array(),
+				}
+			);
+		}
+
+		// Deployments already in the form keep their order, because the first of each type is the default.
+		$deployments = \AzureAiFoundry\Metadata\Deployments::order( $found['usable'], \AzureAiFoundry\Metadata\Deployments::parse( $configuration['model_name'] ) );
+		$message     = $deployments ? sprintf(
+			/* translators: %d: Number of deployments. */
+			_n( 'Found %d deployment. Check the settings, then select Save.', 'Found %d deployments. Check the settings, then select Save.', count( $deployments ), 'network-ai-connector' ),
+			count( $deployments )
+		) : __( 'This Azure resource has no deployments that the provider plugin can use.', 'network-ai-connector' );
+		if ( $found['skipped'] ) {
+			$message .= ' ' . sprintf(
+				/* translators: %s: Comma-separated deployment names. */
+				__( 'Left out because they are retired or not supported: %s.', 'network-ai-connector' ),
+				implode( ', ', $found['skipped'] )
+			);
+		}
+		return array(
+			'configuration' => array(
+				'model_name'   => \AzureAiFoundry\Metadata\Deployments::format( $deployments ),
+				'capabilities' => array_values( array_unique( $capabilities ) ),
+			),
+			'message'       => $message,
 		);
 	}
 
