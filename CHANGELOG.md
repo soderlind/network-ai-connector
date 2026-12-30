@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-30
 
 - Add a button that gets the deployment names and capabilities from Azure AI Foundry. It needs AI Provider for Azure AI Foundry 1.3.0 or later.
 - Explain how to choose the default deployments and how to write deployments with their own names.
+- Tested with WordPress 7.2.
 
 ## 1.0.1 - 2026-11-24
 

@@ -2,9 +2,9 @@
 Contributors: PerS
 Tags: multisite, ai, connectors, network, api
 Requires at least: 7.1
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 1.0.1
+Stable tag: 1.1.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -73,6 +73,11 @@ Keys are stored in WordPress network options. The plugin does not add applicatio
 Uninstalling deletes the plugin's network keys and settings from all networks in the installation. Existing site settings are not deleted.
 
 == Changelog ==
+
+= 1.1.0 =
+
+* Add a button that gets the deployment names and capabilities from Azure AI Foundry. It needs AI Provider for Azure AI Foundry 1.3.0 or later.
+* Explain how to choose the default deployments and how to write deployments with their own names.
 
 = 1.0.1 =
 

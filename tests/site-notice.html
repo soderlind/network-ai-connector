@@ -81,7 +81,10 @@
 					[ emptyState, ...emptyState.querySelectorAll( 'h2, span, a' ) ].every( ( element ) => element.getClientRects().length === 0 ),
 					'Site administrators can still see the core empty state'
 				);
-				check( getComputedStyle( page ).justifyContent === 'flex-start', 'Site-admin notices are not aligned to the top' );
+				check(
+					Math.abs( notice.getBoundingClientRect().top - page.getBoundingClientRect().top - parseFloat( getComputedStyle( page ).paddingTop ) ) <= 1,
+					'Site-admin notices are not aligned to the top'
+				);
 				warning.remove();
 				check( emptyState.offsetHeight === 0, 'Core empty state is visible without a permission notice' );
 				page.insertBefore( warning, emptyState );
