@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 - 2027-01-01
 
 - Faster logged-in pages on large networks. The plugin no longer reads every plugin header, or translates its provider settings, each time WordPress switches site (#5).
 
