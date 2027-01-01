@@ -10,6 +10,11 @@ final class Provider_Settings {
 	/** @var array<string, class-string<ApiKeyRequestAuthentication>> */
 	private static array $authentication_classes = array();
 
+	/** @var array<string, array> */
+	private static array $defaults = array();
+
+	private static string $defaults_key = '';
+
 	public static function remember_authentication( string $id, ?object $authentication ): void {
 		// Core's generic replacement must not erase a provider's custom authentication.
 		if ( $authentication instanceof ApiKeyRequestAuthentication
@@ -23,66 +28,77 @@ final class Provider_Settings {
 	public static function definitions(): array {
 		// Older versions of the Azure plugin cannot list deployments or tell a deployment's name from its model.
 		$lists_azure_deployments = method_exists( '\AzureAiFoundry\Metadata\Deployments', 'fetch' );
-		return apply_filters(
-			'network_ai_connector_provider_settings',
-			array(
-				'azure-ai-foundry' => array(
-					'name'           => 'Azure AI Foundry',
-					'plugin'         => 'ai-provider-for-azure-ai-foundry/ai-provider-for-azure-ai-foundry.php',
-					'key_option'     => 'connectors_ai_azure_ai_foundry_api_key',
-					'key_class'      => '\AzureAiFoundry\Http\AzureAiFoundryRequestAuthentication',
-					'script_module'  => 'azure-ai-foundry/connectors',
-					'blocked_routes' => array( '/azure-ai-foundry/v1/detect' ),
-					'resolve_key'    => static fn(): string => \AzureAiFoundry\Settings\SettingsManager::instance()->get_real_api_key(),
-					'detect'         => $lists_azure_deployments ? array(
-						'label'    => __( 'Get deployments from Azure', 'network-ai-connector' ),
-						'callback' => array( self::class, 'detect_azure_deployments' ),
-					) : null,
-					'fields'         => array(
-						'endpoint'     => array(
-							'label'    => __( 'Endpoint URL', 'network-ai-connector' ),
-							'type'     => 'url',
-							'required' => true,
-							'option'   => 'connectors_ai_azure_ai_foundry_endpoint',
-						),
-						'model_name'   => array(
-							'label'  => __( 'Deployment names (comma-separated)', 'network-ai-connector' ),
-							'help'   => $lists_azure_deployments ? __( 'The first deployment of each type is the default. Write name=model when the name differs from the model.', 'network-ai-connector' ) : '',
-							'type'   => 'text',
-							'option' => 'connectors_ai_azure_ai_foundry_model_name',
-						),
-						'capabilities' => array(
-							'label'   => __( 'Capabilities', 'network-ai-connector' ),
-							'type'    => 'choices',
-							'option'  => 'connectors_ai_azure_ai_foundry_capabilities',
-							'default' => array( 'text_generation', 'chat_history' ),
-							'choices' => array(
-								'text_generation',
-								'chat_history',
-								'image_generation',
-								'embedding_generation',
-								'text_to_speech_conversion',
-							),
+
+		// Plugin::enforce() runs on every switch_blog, so translate the built-in definitions only when the language changes.
+		$key = implode( '|', array( get_locale(), spl_object_id( get_translations_for_domain( 'network-ai-connector' ) ), (int) $lists_azure_deployments ) );
+		if ( $key !== self::$defaults_key ) {
+			self::$defaults     = self::defaults( $lists_azure_deployments );
+			self::$defaults_key = $key;
+		}
+
+		// Extensions may read state that changes during a request, so their filters always run.
+		return apply_filters( 'network_ai_connector_provider_settings', self::$defaults );
+	}
+
+	/** @return array<string, array> */
+	private static function defaults( bool $lists_azure_deployments ): array {
+		return array(
+			'azure-ai-foundry' => array(
+				'name'           => 'Azure AI Foundry',
+				'plugin'         => 'ai-provider-for-azure-ai-foundry/ai-provider-for-azure-ai-foundry.php',
+				'key_option'     => 'connectors_ai_azure_ai_foundry_api_key',
+				'key_class'      => '\AzureAiFoundry\Http\AzureAiFoundryRequestAuthentication',
+				'script_module'  => 'azure-ai-foundry/connectors',
+				'blocked_routes' => array( '/azure-ai-foundry/v1/detect' ),
+				'resolve_key'    => static fn(): string => \AzureAiFoundry\Settings\SettingsManager::instance()->get_real_api_key(),
+				'detect'         => $lists_azure_deployments ? array(
+					'label'    => __( 'Get deployments from Azure', 'network-ai-connector' ),
+					'callback' => array( self::class, 'detect_azure_deployments' ),
+				) : null,
+				'fields'         => array(
+					'endpoint'     => array(
+						'label'    => __( 'Endpoint URL', 'network-ai-connector' ),
+						'type'     => 'url',
+						'required' => true,
+						'option'   => 'connectors_ai_azure_ai_foundry_endpoint',
+					),
+					'model_name'   => array(
+						'label'  => __( 'Deployment names (comma-separated)', 'network-ai-connector' ),
+						'help'   => $lists_azure_deployments ? __( 'The first deployment of each type is the default. Write name=model when the name differs from the model.', 'network-ai-connector' ) : '',
+						'type'   => 'text',
+						'option' => 'connectors_ai_azure_ai_foundry_model_name',
+					),
+					'capabilities' => array(
+						'label'   => __( 'Capabilities', 'network-ai-connector' ),
+						'type'    => 'choices',
+						'option'  => 'connectors_ai_azure_ai_foundry_capabilities',
+						'default' => array( 'text_generation', 'chat_history' ),
+						'choices' => array(
+							'text_generation',
+							'chat_history',
+							'image_generation',
+							'embedding_generation',
+							'text_to_speech_conversion',
 						),
 					),
 				),
-				'ollama'           => array(
-					'name'         => 'Ollama',
-					'plugin'       => 'ai-provider-for-ollama/plugin.php',
-					'key_option'   => 'connectors_ai_ollama_api_key',
-					'key_optional' => true,
-					'fields'       => array(
-						'host' => array(
-							'label'    => __( 'Host URL', 'network-ai-connector' ),
-							'type'     => 'url',
-							'required' => true,
-							'default'  => 'http://localhost:11434',
-							'option'   => 'ai_provider_for_ollama_settings',
-							'path'     => 'host',
-						),
+			),
+			'ollama'           => array(
+				'name'         => 'Ollama',
+				'plugin'       => 'ai-provider-for-ollama/plugin.php',
+				'key_option'   => 'connectors_ai_ollama_api_key',
+				'key_optional' => true,
+				'fields'       => array(
+					'host' => array(
+						'label'    => __( 'Host URL', 'network-ai-connector' ),
+						'type'     => 'url',
+						'required' => true,
+						'default'  => 'http://localhost:11434',
+						'option'   => 'ai_provider_for_ollama_settings',
+						'path'     => 'host',
 					),
 				),
-			)
+			),
 		);
 	}
 

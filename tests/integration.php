@@ -1073,6 +1073,47 @@ try {
 	expect( count( $diagnostics ) >= 2 && ! str_contains( implode( ' ', $diagnostics ), 'SYNTHETIC_SECRET_MARKER' ), 'Validation diagnostics never expose provider exception details' );
 	remove_filter( 'network_ai_connector_provider_settings', $runtime_filter, 20 );
 
+	$header_reads  = 0;
+	$translations  = 0;
+	$count_headers = static function ( array $headers ) use ( &$header_reads ): array {
+		++$header_reads;
+		return $headers;
+	};
+	$count_strings = static function ( string $translation ) use ( &$translations ): string {
+		++$translations;
+		return $translation;
+	};
+	$filter( 'extra_plugin_headers', $count_headers );
+	$filter( 'gettext_network-ai-connector', $count_strings );
+	$plugin->enforce();
+	$header_reads = 0;
+	$translations = 0;
+	foreach ( array( 1, 2 ) as $switch ) {
+		// The plugins cache is per site, so it misses after every switch_blog.
+		wp_cache_delete( 'plugins', 'plugins' );
+		$plugin->enforce();
+	}
+	expect( 0 === $header_reads, 'Enforcement on each switch_blog does not read the plugin headers again' );
+	expect( 0 === $translations, 'Enforcement on each switch_blog does not translate the built-in provider settings again' );
+	$other_locale = static fn(): string => 'nb_NO';
+	add_filter( 'locale', $other_locale );
+	Provider_Settings::definitions();
+	remove_filter( 'locale', $other_locale );
+	expect( $translations > 0, 'The built-in provider settings are translated again when the locale changes' );
+	$ollama_optional = false;
+	$mutable_filter  = static function ( array $definitions ) use ( &$ollama_optional ): array {
+		$definitions['ollama']['key_optional'] = $ollama_optional;
+		return $definitions;
+	};
+	add_filter( 'network_ai_connector_provider_settings', $mutable_filter, 40 );
+	$before          = Provider_Settings::definitions()['ollama']['key_optional'];
+	$ollama_optional = true;
+	expect( false === $before && true === Provider_Settings::definitions()['ollama']['key_optional'], 'Provider settings filters see state that changes during the request' );
+	remove_filter( 'network_ai_connector_provider_settings', $mutable_filter, 40 );
+	add_filter( 'network_ai_connector_provider_settings', static fn( array $definitions ): array => array_merge( $definitions, array( 'nac-replacement' => array() ) ), 40 );
+	expect( isset( Provider_Settings::definitions()['nac-replacement'] ), 'A replacement filter callback at the same priority runs' );
+	remove_all_filters( 'network_ai_connector_provider_settings', 40 );
+
 	ob_start();
 	$admin->render();
 	$provider_html = ob_get_clean();
