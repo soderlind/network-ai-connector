@@ -10,6 +10,11 @@ final class Provider_Settings {
 	/** @var array<string, class-string<ApiKeyRequestAuthentication>> */
 	private static array $authentication_classes = array();
 
+	/** @var array<string, array> */
+	private static array $definitions = array();
+
+	private static string $definitions_key = '';
+
 	public static function remember_authentication( string $id, ?object $authentication ): void {
 		// Core's generic replacement must not erase a provider's custom authentication.
 		if ( $authentication instanceof ApiKeyRequestAuthentication
@@ -23,6 +28,28 @@ final class Provider_Settings {
 	public static function definitions(): array {
 		// Older versions of the Azure plugin cannot list deployments or tell a deployment's name from its model.
 		$lists_azure_deployments = method_exists( '\AzureAiFoundry\Metadata\Deployments', 'fetch' );
+
+		// Plugin::enforce() runs on every switch_blog, so rebuild only when something the result depends on changes.
+		$hook = $GLOBALS['wp_filter']['network_ai_connector_provider_settings'] ?? null;
+		$key  = implode(
+			'|',
+			array(
+				Plugin::network_id(),
+				get_locale(),
+				spl_object_id( get_translations_for_domain( 'network-ai-connector' ) ),
+				(int) $lists_azure_deployments,
+				$hook instanceof \WP_Hook ? md5( (string) wp_json_encode( array_map( 'array_keys', $hook->callbacks ) ) ) : '',
+			)
+		);
+		if ( $key !== self::$definitions_key ) {
+			self::$definitions     = self::build_definitions( $lists_azure_deployments );
+			self::$definitions_key = $key;
+		}
+		return self::$definitions;
+	}
+
+	/** @return array<string, array> */
+	private static function build_definitions( bool $lists_azure_deployments ): array {
 		return apply_filters(
 			'network_ai_connector_provider_settings',
 			array(

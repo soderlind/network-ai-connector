@@ -13,6 +13,9 @@ final class Plugin {
 	/** @var array<string, bool> */
 	private array $protected_options = array();
 
+	/** @var array<string, string> */
+	private array $provider_plugin_files = array();
+
 	private Provider_Runtime $runtime;
 
 	public function __construct() {
@@ -139,6 +142,11 @@ final class Plugin {
 	}
 
 	private function provider_plugin_file( string $provider_class ): string {
+		// get_plugins() reads every plugin header, and its cache does not survive switch_blog.
+		return $this->provider_plugin_files[ $provider_class ] ??= $this->find_provider_plugin_file( $provider_class );
+	}
+
+	private function find_provider_plugin_file( string $provider_class ): string {
 		$source = ( new \ReflectionClass( $provider_class ) )->getFileName();
 		$root   = wp_normalize_path( WP_PLUGIN_DIR ) . '/';
 		if ( ! is_string( $source ) || ! str_starts_with( wp_normalize_path( $source ), $root ) ) {

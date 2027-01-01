@@ -1073,6 +1073,35 @@ try {
 	expect( count( $diagnostics ) >= 2 && ! str_contains( implode( ' ', $diagnostics ), 'SYNTHETIC_SECRET_MARKER' ), 'Validation diagnostics never expose provider exception details' );
 	remove_filter( 'network_ai_connector_provider_settings', $runtime_filter, 20 );
 
+	$header_reads      = 0;
+	$definition_builds = 0;
+	$count_headers     = static function ( array $headers ) use ( &$header_reads ): array {
+		++$header_reads;
+		return $headers;
+	};
+	$count_builds      = static function ( array $definitions ) use ( &$definition_builds ): array {
+		++$definition_builds;
+		return $definitions;
+	};
+	$filter( 'extra_plugin_headers', $count_headers );
+	$filter( 'network_ai_connector_provider_settings', $count_builds, 40 );
+	$plugin->enforce();
+	$header_reads      = 0;
+	$definition_builds = 0;
+	foreach ( array( 1, 2 ) as $switch ) {
+		// The plugins cache is per site, so it misses after every switch_blog.
+		wp_cache_delete( 'plugins', 'plugins' );
+		$plugin->enforce();
+	}
+	expect( 0 === $header_reads, 'Enforcement on each switch_blog does not read the plugin headers again' );
+	expect( 0 === $definition_builds, 'Enforcement on each switch_blog reuses the provider definitions' );
+	$other_locale = static fn(): string => 'nb_NO';
+	add_filter( 'locale', $other_locale );
+	Provider_Settings::definitions();
+	remove_filter( 'locale', $other_locale );
+	expect( 1 === $definition_builds, 'Provider definitions are rebuilt when the locale changes' );
+	remove_filter( 'network_ai_connector_provider_settings', $count_builds, 40 );
+
 	ob_start();
 	$admin->render();
 	$provider_html = ob_get_clean();
