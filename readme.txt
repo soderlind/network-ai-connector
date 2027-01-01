@@ -4,7 +4,7 @@ Tags: multisite, ai, connectors, network, api
 Requires at least: 7.1
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -73,6 +73,10 @@ Keys are stored in WordPress network options. The plugin does not add applicatio
 Uninstalling deletes the plugin's network keys and settings from all networks in the installation. Existing site settings are not deleted.
 
 == Changelog ==
+
+= 1.1.1 =
+
+* Faster logged-in pages on large networks. The plugin no longer reads every plugin header, or translates its provider settings, each time WordPress switches site (#5).
 
 = 1.1.0 =
 
