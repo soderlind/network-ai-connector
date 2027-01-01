@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Faster logged-in pages on large networks. The plugin no longer reads every plugin header, or rebuilds the provider settings, each time WordPress switches site (#5).
+- Faster logged-in pages on large networks. The plugin no longer reads every plugin header, or translates its provider settings, each time WordPress switches site (#5).
 
 ## 1.1.0 - 2026-12-30
 
